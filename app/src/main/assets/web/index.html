@@ -38,7 +38,33 @@
         <label><span class="dot a"></span>CGI A<select id="selA"></select></label>
         <label><span class="dot b"></span>CGI B<select id="selB"></select></label>
       </div>
-      <div class="slider">
+      <div class="modes" id="modeSw">
+        <button data-m="circle">Hai vòng tròn</button><button data-m="track">Theo đường đo</button>
+      </div>
+      <div id="circleBox">
+        <label class="lab2">Tâm vòng tròn
+          <select id="cMode">
+            <option value="mec">Vòng nhỏ nhất bao các điểm đo</option>
+            <option value="centroid">Trọng tâm các điểm đo</option>
+            <option value="strong">Điểm sóng mạnh nhất</option>
+          </select>
+        </label>
+        <div class="slider">
+          <div class="lab"><span class="dot a"></span>Bán kính A: <b id="rAVal">0</b> m <small id="rAAuto"></small></div>
+          <input type="range" id="rA" min="20" max="10000" step="10" value="100">
+        </div>
+        <div class="slider">
+          <div class="lab"><span class="dot b"></span>Bán kính B: <b id="rBVal">0</b> m <small id="rBAuto"></small></div>
+          <input type="range" id="rB" min="20" max="10000" step="10" value="100">
+        </div>
+        <div class="btns">
+          <button class="mini" id="btnAutoR">Bán kính tự động</button>
+          <button class="mini" id="btnFitR">Nới vừa giao (+10%)</button>
+          <button class="mini" id="btnResetC">Đặt lại tâm</button>
+        </div>
+        <div class="note">Kéo dấu <b>Tâm A / Tâm B</b> trên bản đồ để đặt tâm đúng vị trí trạm BTS (nếu biết).</div>
+      </div>
+      <div class="slider" id="trackBox">
         <div class="lab">Bán kính phủ quanh đường đo: <b id="rVal">50</b> m</div>
         <input type="range" id="rng" min="10" max="2000" step="5" value="50">
       </div>
@@ -47,7 +73,7 @@
         <input type="range" id="acc" min="5" max="200" step="1" value="50">
       </div>
       <label class="chk"><input type="checkbox" id="chkSig"> Tô màu điểm theo mức sóng</label>
-      <label class="chk"><input type="checkbox" id="chkBuf" checked> Hiện vùng phủ của từng CGI</label>
+      <label class="chk" id="chkBufRow"><input type="checkbox" id="chkBuf" checked> Hiện vùng phủ của từng CGI</label>
     </div>
 
     <div id="result" class="card hidden"></div>

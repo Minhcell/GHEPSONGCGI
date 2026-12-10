@@ -4,7 +4,8 @@
   var AND = window.Android || null;
   var $ = function (id) { return document.getElementById(id); };
 
-  var state = { files: [], selA: null, selB: null, R: 50, acc: 50, sig: false, buf: true };
+  var state = { files: [], selA: null, selB: null, R: 50, acc: 50, sig: false, buf: true,
+    mode: 'circle', cMode: 'mec', rA: null, rB: null, centers: {} };
   var groups = [], lastRes = null, fitted = false;
 
   /* ---------- Bản đồ ---------- */
@@ -51,7 +52,8 @@
   /* ---------- Lưu trạng thái ---------- */
   function saveState() {
     var s = JSON.stringify({ files: state.files.map(function (f) { return { name: f.name, text: f.text }; }),
-      selA: state.selA, selB: state.selB, R: state.R, acc: state.acc, sig: state.sig, buf: state.buf });
+      selA: state.selA, selB: state.selB, R: state.R, acc: state.acc, sig: state.sig, buf: state.buf,
+      mode: state.mode, cMode: state.cMode, rA: state.rA, rB: state.rB, centers: state.centers });
     try { if (AND && AND.saveState) AND.saveState(s); else localStorage.setItem('gs_state', s); } catch (e) { /* bỏ qua */ }
   }
   function loadState() {
@@ -60,7 +62,7 @@
     if (!s) return;
     try {
       var o = JSON.parse(s);
-      ['selA', 'selB', 'R', 'acc', 'sig', 'buf'].forEach(function (k) { if (o[k] !== undefined) state[k] = o[k]; });
+      ['selA', 'selB', 'R', 'acc', 'sig', 'buf', 'mode', 'cMode', 'rA', 'rB', 'centers'].forEach(function (k) { if (o[k] !== undefined) state[k] = o[k]; });
       (o.files || []).forEach(function (f) { addFileText(f.name, f.text, true); });
     } catch (e) { /* trạng thái hỏng thì bỏ */ }
   }
@@ -140,14 +142,49 @@
     $('rng').value = state.R; $('rVal').textContent = state.R;
     $('acc').value = state.acc; $('accVal').textContent = state.acc;
     $('chkSig').checked = state.sig; $('chkBuf').checked = state.buf;
+    $('cMode').value = state.cMode;
+    applyModeUi();
   }
 
-  $('selA').onchange = function () { state.selA = this.value; fitted = false; recompute(); saveState(); };
-  $('selB').onchange = function () { state.selB = this.value; fitted = false; recompute(); saveState(); };
+  function applyModeUi() {
+    document.querySelectorAll('#modeSw button').forEach(function (b) { b.classList.toggle('on', b.dataset.m === state.mode); });
+    var c = state.mode === 'circle';
+    $('circleBox').classList.toggle('hidden', !c);
+    $('trackBox').classList.toggle('hidden', c);
+    $('chkBufRow').classList.toggle('hidden', c);
+  }
+  document.querySelectorAll('#modeSw button').forEach(function (b) {
+    b.onclick = function () { state.mode = b.dataset.m; applyModeUi(); fitted = false; recompute(); saveState(); };
+  });
+  $('cMode').onchange = function () { state.cMode = this.value; state.rA = state.rB = null; recompute(); saveState(); };
+  function onR(which) {
+    return function () {
+      state[which] = +this.value; $(which + 'Val').textContent = state[which];
+      clearTimeout(deb); deb = setTimeout(function () { recompute(); saveState(); }, 200);
+    };
+  }
+  $('rA').oninput = onR('rA'); $('rB').oninput = onR('rB');
+  $('btnAutoR').onclick = function () { state.rA = state.rB = null; recompute(); saveState(); };
+  $('btnResetC').onclick = function () {
+    delete state.centers[state.selA]; delete state.centers[state.selB];
+    state.rA = state.rB = null; fitted = false; recompute(); saveState();
+  };
+  $('btnFitR').onclick = function () {
+    var r = lastRes; if (!r || r.mode !== 'circle' || r.error) return;
+    var sum = r.cA.r + r.cB.r, need = r.d * 1.1;
+    if (sum >= need && r.state !== 'inside') { toast('Hai vòng đã giao nhau'); return; }
+    var add = (need - sum) / 2;
+    state.rA = Math.ceil((r.cA.r + add) / 10) * 10; state.rB = Math.ceil((r.cB.r + add) / 10) * 10;
+    if (r.state === 'inside') { state.rA = state.rB = null; }
+    fitted = false; recompute(); saveState();
+  };
+
+  $('selA').onchange = function () { state.selA = this.value; state.rA = state.rB = null; fitted = false; recompute(); saveState(); };
+  $('selB').onchange = function () { state.selB = this.value; state.rA = state.rB = null; fitted = false; recompute(); saveState(); };
   var deb;
   $('rng').oninput = function () { state.R = +this.value; $('rVal').textContent = state.R; clearTimeout(deb); deb = setTimeout(function () { recompute(); saveState(); }, 250); };
   $('acc').oninput = function () { state.acc = +this.value; $('accVal').textContent = state.acc; clearTimeout(deb); deb = setTimeout(function () { recompute(); saveState(); }, 250); };
-  $('chkSig').onchange = function () { state.sig = this.checked; drawResult(); saveState(); };
+  $('chkSig').onchange = function () { state.sig = this.checked; redraw(); saveState(); };
   $('chkBuf').onchange = function () { state.buf = this.checked; drawResult(); saveState(); };
 
   /* ---------- Tính & vẽ ---------- */
@@ -165,11 +202,128 @@
       if (GA) drawSingle(GA);
       return;
     }
+    if (state.mode === 'circle') {
+      var rc = GS.circleCompute(GA, GB, { accMax: state.acc, centerMode: state.cMode,
+        cA: state.centers[state.selA] || null, cB: state.centers[state.selB] || null, rA: state.rA, rB: state.rB });
+      rc.GA = GA; rc.GB = GB; lastRes = rc;
+      syncRSliders(rc); drawCircle(); renderCircle();
+      return;
+    }
     var r = GS.compute(GA, GB, state.R, state.acc);
     r.GA = GA; r.GB = GB;
     lastRes = r;
     drawResult();
     renderResult();
+  }
+
+  function redraw() { if (lastRes && lastRes.mode === 'circle') drawCircle(); else drawResult(); }
+
+  function syncRSliders(r) {
+    if (r.error) return;
+    [['rA', r.cA.r, r.autoA.r], ['rB', r.cB.r, r.autoB.r]].forEach(function (x) {
+      var el = $(x[0]), v = Math.round(x[1]);
+      if (v > +el.max) el.max = Math.ceil(v / 1000) * 1000;
+      el.value = v; $(x[0] + 'Val').textContent = v;
+      $(x[0] + 'Auto').textContent = '(tự động ' + Math.round(x[2]) + ' m)';
+    });
+  }
+
+  /* ---------- Chế độ hai vòng tròn ---------- */
+  function centerMarker(c, key, tag) {
+    var m = L.marker([c.lat, c.lon], { draggable: true, zIndexOffset: 1000,
+      icon: L.divIcon({ className: '', html: '<div class="ctr ' + tag.toLowerCase() + '">✥ Tâm ' + tag + '</div>', iconSize: null, iconAnchor: [30, 12] }) });
+    m.on('dragend', function () {
+      var p = m.getLatLng(); state.centers[key] = { lat: p.lat, lon: p.lng };
+      recompute(); saveState(); toast('Đã dời tâm ' + tag);
+    });
+    return m;
+  }
+
+  function drawCircle() {
+    draw.clearLayers();
+    var r = lastRes; if (!r || r.error) return;
+    L.circle([r.cA.lat, r.cA.lon], { radius: r.cA.r, color: '#2563eb', weight: 2, fillColor: '#3b82f6', fillOpacity: .13, interactive: false }).addTo(draw);
+    L.circle([r.cB.lat, r.cB.lon], { radius: r.cB.r, color: '#dc2626', weight: 2, fillColor: '#ef4444', fillOpacity: .13, interactive: false }).addTo(draw);
+    if (r.lens) L.geoJSON(r.lens, { style: { color: '#7e22ce', weight: 2, fillColor: '#a855f7', fillOpacity: .4 } })
+      .bindPopup('<b>Vùng giao</b><br>Diện tích: ' + fmtA(r.area)).addTo(draw);
+    L.polyline([[r.cA.lat, r.cA.lon], [r.cB.lat, r.cB.lon]], { color: '#334155', weight: 1.5, dashArray: '6 6', interactive: false }).addTo(draw);
+    drawTrack(r.segsA, '#2563eb', 'A');
+    drawTrack(r.segsB, '#dc2626', 'B');
+    if (r.state === 'cross') {
+      L.polyline([[r.p1.lat, r.p1.lon], [r.p2.lat, r.p2.lon]], { color: '#facc15', weight: 7, opacity: .95 })
+        .bindPopup('<b>Dây cung giao</b><br>Dài ' + fmtM(r.chord)).addTo(draw);
+      L.polyline([[r.lensA.lat, r.lensA.lon], [r.lensB.lat, r.lensB.lon]], { color: '#7e22ce', weight: 4, dashArray: '2 6' }).addTo(draw);
+      [[r.p1, 'Giao 1'], [r.p2, 'Giao 2']].forEach(function (x) {
+        L.circleMarker([x[0].lat, x[0].lon], { radius: 7, color: '#a16207', weight: 2, fillColor: '#facc15', fillOpacity: 1 })
+          .bindPopup('<b>' + x[1] + '</b><br>' + ll(x[0].lat, x[0].lon)).addTo(draw);
+        label(x[0].lat, x[0].lon, x[1]).addTo(draw);
+      });
+      L.circleMarker([r.mid.lat, r.mid.lon], { radius: 6, color: '#7e22ce', weight: 2, fillColor: '#fff', fillOpacity: 1 })
+        .bindPopup('<b>Tâm vùng giao</b><br>' + ll(r.mid.lat, r.mid.lon)).addTo(draw);
+    } else if (r.state === 'apart') {
+      L.polyline([[r.edgeA.lat, r.edgeA.lon], [r.edgeB.lat, r.edgeB.lon]], { color: '#0f172a', weight: 3, dashArray: '8 6' }).addTo(draw);
+      L.circleMarker([r.mid.lat, r.mid.lon], { radius: 6, color: '#0f172a', weight: 2, fillColor: '#fff', fillOpacity: 1 }).addTo(draw);
+      label(r.mid.lat, r.mid.lon, 'Hở ' + fmtM(r.gap)).addTo(draw);
+    }
+    centerMarker(r.cA, state.selA, 'A').addTo(draw);
+    centerMarker(r.cB, state.selB, 'B').addTo(draw);
+    if (!fitted) { fitAll(); fitted = true; }
+  }
+
+  function renderCircle() {
+    var r = lastRes, box = $('result'), h = '';
+    if (r.error) { box.className = 'card res-no'; box.innerHTML = esc(r.error); return; }
+    var A = shortCgi(r.GA.key), B = shortCgi(r.GB.key);
+    if (r.state === 'cross') {
+      box.className = 'card res-ok';
+      h += '<div class="big">✔ Hai vòng tròn giao nhau</div>';
+      h += '<div class="kv"><span><span class="dot o"></span>Dây cung giao (Giao 1 ↔ Giao 2)</span><span>' + fmtM(r.chord) + '</span></div>';
+      h += '<div class="kv"><span>Bề dày vùng giao (trên đường nối tâm)</span><span>' + fmtM(r.depth) + '</span></div>';
+      h += '<div class="kv"><span><span class="dot x"></span>Diện tích vùng giao</span><span>' + fmtA(r.area) + '</span></div>';
+      h += '<div class="kv"><span>Chồng lấn so với vòng nhỏ</span><span>' + Math.round(r.depth / Math.min(r.cA.r, r.cB.r) * 100) + '%</span></div>';
+      h += '<div class="sub">Điểm Giao 1</div>' + coordRow(r.p1.lat, r.p1.lon);
+      h += '<div class="sub">Điểm Giao 2</div>' + coordRow(r.p2.lat, r.p2.lon);
+      h += '<div class="sub">Tâm vùng giao (giữa dây cung)</div>' + coordRow(r.mid.lat, r.mid.lon);
+      h += '<div class="kv" style="margin-top:6px"><span>Điểm đo A nằm trong vùng giao</span><span>' + r.inLensA.length + ' điểm' + (r.inLensA.length ? ' • ' + fmtS(r.sigA) : '') + '</span></div>';
+      h += '<div class="kv"><span>Điểm đo B nằm trong vùng giao</span><span>' + r.inLensB.length + ' điểm' + (r.inLensB.length ? ' • ' + fmtS(r.sigB) : '') + '</span></div>';
+      h += '<div class="note">Đoạn giao là dây cung vàng nối 2 điểm Giao 1 – Giao 2. Vùng tím hình thấu kính là nơi cả 2 CGI cùng phủ; máy dùng cả 2 CGI nhiều khả năng ở trong vùng này, gần dây cung nhất.</div>';
+    } else if (r.state === 'inside') {
+      box.className = 'card res-ok';
+      h += '<div class="big">✔ Vòng ' + r.inner + ' nằm trọn trong vòng ' + (r.inner === 'A' ? 'B' : 'A') + '</div>';
+      h += '<div class="kv"><span>Vùng giao = cả vòng ' + r.inner + '</span><span>' + fmtA(r.area) + '</span></div>';
+      h += '<div class="sub">Tâm vòng ' + r.inner + '</div>' + coordRow(r.mid.lat, r.mid.lon);
+      h += '<div class="note">Không có dây cung vì 2 đường tròn không cắt nhau. Giảm bán kính vòng lớn để thấy đoạn giao.</div>';
+    } else {
+      box.className = 'card res-no';
+      h += '<div class="big">✖ Hai vòng tròn chưa giao nhau</div>';
+      h += '<div class="kv"><span>Khoảng hở giữa 2 vòng</span><span>' + fmtM(r.gap) + '</span></div>';
+      h += '<div class="kv"><span>Tổng bán kính cần để chạm nhau</span><span>' + fmtM(r.d) + '</span></div>';
+      h += '<div class="sub">Điểm giữa khoảng hở</div>' + coordRow(r.mid.lat, r.mid.lon);
+      h += '<div class="note">Bấm <b>Nới vừa giao (+10%)</b> để phóng to 2 vòng theo tỉ lệ cho tới khi cắt nhau, hoặc kéo thanh bán kính.</div>';
+    }
+    h += '<div class="sub">Chi tiết 2 vòng tròn</div>';
+    h += '<div class="kv"><span>Khoảng cách 2 tâm</span><span>' + fmtM(r.d) + '</span></div>';
+    h += '<div class="kv"><span><span class="dot a"></span>A: ' + esc(A) + '</span><span>R = ' + fmtM(r.cA.r) + (r.cA.moved ? ' • tâm đã dời' : '') + '</span></div>';
+    h += '<div class="coord"><span style="flex:1">Tâm A: ' + ll(r.cA.lat, r.cA.lon) + '</span></div>';
+    h += '<div class="kv"><span>Điểm • sóng TB / mạnh nhất A</span><span>' + r.A.length + ' • ' + fmtS(r.allSigA) + ' / ' + fmtS(r.maxSigA) + '</span></div>';
+    h += '<div class="kv"><span><span class="dot b"></span>B: ' + esc(B) + '</span><span>R = ' + fmtM(r.cB.r) + (r.cB.moved ? ' • tâm đã dời' : '') + '</span></div>';
+    h += '<div class="coord"><span style="flex:1">Tâm B: ' + ll(r.cB.lat, r.cB.lon) + '</span></div>';
+    h += '<div class="kv"><span>Điểm • sóng TB / mạnh nhất B</span><span>' + r.B.length + ' • ' + fmtS(r.allSigB) + ' / ' + fmtS(r.maxSigB) + '</span></div>';
+    if (r.outA || r.outB) h += '<div class="note">Có ' + r.outA + ' điểm A và ' + r.outB + ' điểm B nằm ngoài vòng tròn của chính nó (do đã chỉnh bán kính/tâm).</div>';
+    if (r.droppedA || r.droppedB) h += '<div class="note">Đã bỏ ' + r.droppedA + ' điểm A và ' + r.droppedB + ' điểm B có sai số GPS &gt; ' + r.accMax + ' m.</div>';
+    box.innerHTML = h;
+    bindCoordButtons(box);
+  }
+
+  function bindCoordButtons(box) {
+    box.querySelectorAll('[data-copy]').forEach(function (b) { b.onclick = function () { copyText(b.dataset.copy); }; });
+    box.querySelectorAll('[data-go]').forEach(function (b) {
+      b.onclick = function () {
+        var c = b.dataset.go.split(',');
+        map.setView([+c[0], +c[1]], Math.max(map.getZoom(), 17));
+        if (AND && AND.openGeo) AND.openGeo(c[0], c[1]);
+      };
+    });
   }
 
   function drawSingle(G) {
@@ -238,8 +392,9 @@
 
   function fitAll() {
     try {
-      var sh = $('sheet').offsetHeight || 0;
-      map.fitBounds(draw.getBounds(), { paddingTopLeft: [30, 60], paddingBottomRight: [30, sh + 20], maxZoom: 18 });
+      var sheet = $('sheet'), mh = $('map').offsetHeight || 600;
+      var bottom = sheet.classList.contains('full') ? 20 : Math.min((sheet.offsetHeight || 0) + 20, mh * 0.6);
+      map.fitBounds(draw.getBounds(), { paddingTopLeft: [30, 60], paddingBottomRight: [30, bottom], maxZoom: 18 });
     } catch (e) { /* trống */ }
   }
 
@@ -397,11 +552,63 @@
     return '﻿' + L1.join('\r\n');
   }
 
+  function ptKml(p, name) { return '<Placemark><name>' + xmlEsc(name) + '</name><Point><coordinates>' + p.lon.toFixed(7) + ',' + p.lat.toFixed(7) + ',0</coordinates></Point></Placemark>'; }
+  function buildCircleKml(r) {
+    var A = shortCgi(r.GA.key), B = shortCgi(r.GB.key), k = [];
+    k.push('<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Ghép sóng (2 vòng tròn) ' + xmlEsc(A + ' + ' + B) + '</name>');
+    k.push('<Style id="a"><LineStyle><color>ffeb6325</color><width>3</width></LineStyle><PolyStyle><color>333b82f6</color></PolyStyle></Style>');
+    k.push('<Style id="b"><LineStyle><color>ff2626dc</color><width>3</width></LineStyle><PolyStyle><color>334444ef</color></PolyStyle></Style>');
+    k.push('<Style id="o"><LineStyle><color>ff15ccfa</color><width>7</width></LineStyle></Style>');
+    k.push('<Style id="x"><LineStyle><color>ffce227e</color><width>2</width></LineStyle><PolyStyle><color>80f755a8</color></PolyStyle></Style>');
+    [['A', r.cA, r.segsA, 'a', r.GA.key], ['B', r.cB, r.segsB, 'b', r.GB.key]].forEach(function (x) {
+      k.push('<Folder><name>' + x[0] + ': ' + xmlEsc(x[4]) + '</name>');
+      k.push(polyKml(turf.circle([x[1].lon, x[1].lat], x[1].r, { units: 'meters', steps: 128 }), 'Vòng ' + x[0] + ' R=' + Math.round(x[1].r) + ' m', x[3]));
+      k.push(ptKml(x[1], 'Tâm ' + x[0]));
+      x[2].forEach(function (s, i) { if (s.length > 1) k.push('<Placemark><name>' + x[0] + ' đoạn ' + (i + 1) + '</name><styleUrl>#' + x[3] + '</styleUrl><LineString><tessellate>1</tessellate><coordinates>' + kmlCoords(s) + '</coordinates></LineString></Placemark>'); });
+      k.push('</Folder>');
+    });
+    k.push('<Folder><name>Kết quả giao</name>');
+    geoPolys(r.lens).forEach(function (p, i) { k.push(polyKml(p, 'Vùng giao — ' + fmtA(r.area), 'x')); });
+    if (r.state === 'cross') {
+      k.push('<Placemark><name>Dây cung giao ' + fmtM(r.chord) + '</name><styleUrl>#o</styleUrl><LineString><coordinates>' + kmlCoords([r.p1, r.p2]) + '</coordinates></LineString></Placemark>');
+      k.push(ptKml(r.p1, 'Giao 1')); k.push(ptKml(r.p2, 'Giao 2')); k.push(ptKml(r.mid, 'Tâm vùng giao'));
+    } else if (r.state === 'apart') {
+      k.push('<Placemark><name>Khoảng hở ' + fmtM(r.gap) + '</name><LineString><coordinates>' + kmlCoords([r.edgeA, r.edgeB]) + '</coordinates></LineString></Placemark>');
+    } else k.push(ptKml(r.mid, 'Tâm vòng ' + r.inner));
+    k.push('</Folder></Document></kml>');
+    return k.join('\n');
+  }
+  function buildCircleCsv(r) {
+    var o = ['KET QUA GHEP SONG CGI - HAI VONG TRON'];
+    function row(a) { o.push(a.map(csvCell).join(',')); }
+    row(['CGI A', r.GA.key, 'Tam', r.cA.lat.toFixed(6), r.cA.lon.toFixed(6), 'Ban kinh (m)', Math.round(r.cA.r)]);
+    row(['CGI B', r.GB.key, 'Tam', r.cB.lat.toFixed(6), r.cB.lon.toFixed(6), 'Ban kinh (m)', Math.round(r.cB.r)]);
+    row(['Khoang cach 2 tam (m)', Math.round(r.d)]);
+    row(['Ket qua', r.state === 'cross' ? 'CAT NHAU' : r.state === 'inside' ? 'VONG ' + r.inner + ' NAM TRONG' : 'CHUA GIAO']);
+    if (r.state === 'cross') {
+      row(['Day cung giao (m)', Math.round(r.chord)]);
+      row(['Be day vung giao (m)', Math.round(r.depth)]);
+      row(['Dien tich vung giao (m2)', Math.round(r.area)]);
+      row(['Giao 1', r.p1.lat.toFixed(6), r.p1.lon.toFixed(6)]);
+      row(['Giao 2', r.p2.lat.toFixed(6), r.p2.lon.toFixed(6)]);
+      row(['Tam vung giao', r.mid.lat.toFixed(6), r.mid.lon.toFixed(6)]);
+    } else if (r.state === 'apart') {
+      row(['Khoang ho (m)', Math.round(r.gap)]);
+      row(['Diem giua khoang ho', r.mid.lat.toFixed(6), r.mid.lon.toFixed(6)]);
+    } else row(['Dien tich vung giao (m2)', Math.round(r.area)]);
+    o.push('');
+    o.push('Phia,CGI do,Thoi gian,Vi do,Kinh do,Sai so (m),Cong nghe,CGI phuc vu,PCI/PSC,ARFCN,Song (dBm),RSRQ/EcNo,SINR,Trong vung giao');
+    function pts(side, arr, set) { arr.forEach(function (p) { row([side, p.cgi, p.timeStr, p.lat.toFixed(6), p.lon.toFixed(6), p.acc, p.tech, p.serv, p.pci, p.arfcn, p.sig, p.q, p.sinr, set.has(p) ? 'CO' : '']); }); }
+    pts('A', r.A, new Set(r.inLensA)); pts('B', r.B, new Set(r.inLensB));
+    return '\uFEFF' + o.join('\r\n');
+  }
+
   function exportFile(kind) {
     if (!lastRes || lastRes.error) { toast('Chưa có kết quả để xuất'); return; }
     var name, mime, content;
-    if (kind === 'kml') { name = 'GhepSong_' + stamp() + '.kml'; mime = 'application/vnd.google-earth.kml+xml'; content = buildKml(lastRes); }
-    else { name = 'GhepSong_' + stamp() + '.csv'; mime = 'text/csv'; content = buildCsv(lastRes); }
+    var circ = lastRes.mode === 'circle';
+    if (kind === 'kml') { name = 'GhepSong_' + stamp() + '.kml'; mime = 'application/vnd.google-earth.kml+xml'; content = circ ? buildCircleKml(lastRes) : buildKml(lastRes); }
+    else { name = 'GhepSong_' + stamp() + '.csv'; mime = 'text/csv'; content = circ ? buildCircleCsv(lastRes) : buildCsv(lastRes); }
     if (AND && AND.saveFile) { AND.saveFile(name, mime, content); return; }
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([content], { type: mime })); a.download = name; a.click();

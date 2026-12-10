@@ -50,3 +50,12 @@ input[type=range]{width:100%;accent-color:#0f3d5e}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(15,23,42,.92);color:#fff;padding:10px 16px;border-radius:20px;z-index:2000;max-width:90%;text-align:center}
 .leaflet-popup-content{font-size:12px;line-height:1.4;margin:8px 10px}
 .lbl{background:rgba(255,255,255,.9);border:1px solid #475569;border-radius:4px;padding:1px 4px;font-size:11px;font-weight:700;white-space:nowrap}
+
+.modes{display:flex;margin:10px 0 4px;border-radius:8px;overflow:hidden;border:1px solid #0f3d5e}
+.modes button{flex:1;border:0;padding:9px 6px;background:#fff;color:#0f3d5e;font-weight:600;font-size:13px}
+.modes button.on{background:#0f3d5e;color:#fff}
+.lab2{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;margin-top:8px}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.lab small{color:#64748b}
+.ctr{background:#fff;border:2px solid #0f172a;border-radius:12px;padding:2px 7px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.ctr.a{border-color:#2563eb;color:#1d4ed8}.ctr.b{border-color:#dc2626;color:#b91c1c}

@@ -288,7 +288,148 @@
     return res;
   }
 
+  /* ================= CHẾ ĐỘ HAI VÒNG TRÒN ================= */
+
+  // Hệ tọa độ phẳng (m) quanh một điểm gốc
+  function proj(lat0, lon0) {
+    var kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110574;
+    return {
+      fwd: function (lat, lon) { return { x: (lon - lon0) * kx, y: (lat - lat0) * ky }; },
+      inv: function (x, y) { return { lat: lat0 + y / ky, lon: lon0 + x / kx }; }
+    };
+  }
+
+  // Vòng tròn nhỏ nhất bao tất cả điểm (thuật toán Welzl, dạng lặp)
+  function mec(P) {
+    var pts = P.slice();
+    for (var i = pts.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = pts[i]; pts[i] = pts[j]; pts[j] = t; }
+    function c2(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: Math.hypot(a.x - b.x, a.y - b.y) / 2 }; }
+    function c3(a, b, c) {
+      var d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+      if (Math.abs(d) < 1e-9) {
+        var o = [c2(a, b), c2(a, c), c2(b, c)].sort(function (u, v) { return v.r - u.r; });
+        return o[0];
+      }
+      var A = a.x * a.x + a.y * a.y, B = b.x * b.x + b.y * b.y, C = c.x * c.x + c.y * c.y;
+      var x = (A * (b.y - c.y) + B * (c.y - a.y) + C * (a.y - b.y)) / d;
+      var y = (A * (c.x - b.x) + B * (a.x - c.x) + C * (b.x - a.x)) / d;
+      return { x: x, y: y, r: Math.hypot(a.x - x, a.y - y) };
+    }
+    function inC(c, p) { return Math.hypot(p.x - c.x, p.y - c.y) <= c.r + 1e-6; }
+    if (!pts.length) return { x: 0, y: 0, r: 0 };
+    var c = { x: pts[0].x, y: pts[0].y, r: 0 };
+    for (var a = 1; a < pts.length; a++) {
+      if (inC(c, pts[a])) continue;
+      c = { x: pts[a].x, y: pts[a].y, r: 0 };
+      for (var b = 0; b < a; b++) {
+        if (inC(c, pts[b])) continue;
+        c = c2(pts[a], pts[b]);
+        for (var k = 0; k < b; k++) if (!inC(c, pts[k])) c = c3(pts[a], pts[b], pts[k]);
+      }
+    }
+    return c;
+  }
+
+  /**
+   * Tâm + bán kính tự động của 1 CGI.
+   * mode: 'mec' (vòng nhỏ nhất bao các điểm), 'centroid' (trọng tâm), 'strong' (điểm sóng mạnh nhất)
+   */
+  function autoCircle(pts, mode, P) {
+    var xy = pts.map(function (p) { return P.fwd(p.lat, p.lon); });
+    var cx, cy;
+    if (mode === 'centroid') {
+      cx = 0; cy = 0; xy.forEach(function (q) { cx += q.x; cy += q.y; }); cx /= xy.length; cy /= xy.length;
+    } else if (mode === 'strong') {
+      var bi = 0;
+      pts.forEach(function (p, i) { if (isFinite(p.sig) && (!isFinite(pts[bi].sig) || p.sig > pts[bi].sig)) bi = i; });
+      cx = xy[bi].x; cy = xy[bi].y;
+    } else {
+      var m = mec(xy); cx = m.x; cy = m.y;
+    }
+    var r = 0;
+    xy.forEach(function (q) { r = Math.max(r, Math.hypot(q.x - cx, q.y - cy)); });
+    var ll = P.inv(cx, cy);
+    return { lat: ll.lat, lon: ll.lon, r: Math.max(r, 20) };
+  }
+
+  /**
+   * Tính giao 2 vòng tròn.
+   * opt: {accMax, centerMode, cA:{lat,lon}|null, cB, rA|null, rB|null}
+   */
+  function circleCompute(GA, GB, opt) {
+    var A = filterAcc(GA.points, opt.accMax), B = filterAcc(GB.points, opt.accMax);
+    var res = { mode: 'circle', A: A, B: B, accMax: opt.accMax, droppedA: GA.points.length - A.length, droppedB: GB.points.length - B.length };
+    if (!A.length || !B.length) { res.error = 'Một trong hai CGI không còn điểm nào sau khi lọc sai số GPS.'; return res; }
+    var all = A.concat(B), lat0 = 0, lon0 = 0;
+    all.forEach(function (p) { lat0 += p.lat; lon0 += p.lon; }); lat0 /= all.length; lon0 /= all.length;
+    var P = proj(lat0, lon0);
+    var autoA = autoCircle(A, opt.centerMode, P), autoB = autoCircle(B, opt.centerMode, P);
+    res.autoA = autoA; res.autoB = autoB;
+    var cA = opt.cA || autoA, cB = opt.cB || autoB;
+    var rA = opt.rA || autoA.r, rB = opt.rB || autoB.r;
+    res.cA = { lat: cA.lat, lon: cA.lon, r: rA, moved: !!opt.cA };
+    res.cB = { lat: cB.lat, lon: cB.lon, r: rB, moved: !!opt.cB };
+    var a = P.fwd(cA.lat, cA.lon), b = P.fwd(cB.lat, cB.lon);
+    var dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    res.d = d;
+    res.depth = rA + rB - d;                 // độ chồng lấn theo đường nối tâm
+    res.gap = d - rA - rB;                   // khoảng hở khi chưa giao
+    res.segsA = segments(A); res.segsB = segments(B);
+
+    function inA(p) { var q = P.fwd(p.lat, p.lon); return Math.hypot(q.x - a.x, q.y - a.y) <= rA + 0.05; }
+    function inB(p) { var q = P.fwd(p.lat, p.lon); return Math.hypot(q.x - b.x, q.y - b.y) <= rB + 0.05; }
+
+    if (d >= rA + rB) {
+      res.state = 'apart';
+      var e1 = P.inv(a.x + dx / (d || 1) * rA, a.y + dy / (d || 1) * rA);
+      var e2 = P.inv(b.x - dx / (d || 1) * rB, b.y - dy / (d || 1) * rB);
+      res.edgeA = e1; res.edgeB = e2;
+      res.mid = { lat: (e1.lat + e2.lat) / 2, lon: (e1.lon + e2.lon) / 2 };
+    } else if (d <= Math.abs(rA - rB)) {
+      res.state = 'inside';
+      res.inner = rA <= rB ? 'A' : 'B';
+      var rs = Math.min(rA, rB);
+      res.area = Math.PI * rs * rs;
+      var ci = rA <= rB ? cA : cB;
+      res.mid = { lat: ci.lat, lon: ci.lon };
+    } else {
+      res.state = 'cross';
+      var aa = (rA * rA - rB * rB + d * d) / (2 * d);
+      var h = Math.sqrt(Math.max(0, rA * rA - aa * aa));
+      var mx = a.x + aa * dx / d, my = a.y + aa * dy / d;
+      var p1 = P.inv(mx + h * (-dy) / d, my + h * dx / d);
+      var p2 = P.inv(mx - h * (-dy) / d, my - h * dx / d);
+      res.p1 = p1; res.p2 = p2; res.chord = 2 * h;
+      res.mid = P.inv(mx, my);
+      // Vùng giao dọc đường nối tâm: từ mép B (gần A) tới mép A (gần B)
+      res.lensA = P.inv(a.x + dx / d * (d - rB), a.y + dy / d * (d - rB));
+      res.lensB = P.inv(a.x + dx / d * rA, a.y + dy / d * rA);
+      var t1 = Math.acos(Math.max(-1, Math.min(1, (d * d + rA * rA - rB * rB) / (2 * d * rA))));
+      var t2 = Math.acos(Math.max(-1, Math.min(1, (d * d + rB * rB - rA * rA) / (2 * d * rB))));
+      res.area = rA * rA * t1 + rB * rB * t2 -
+        0.5 * Math.sqrt(Math.max(0, (-d + rA + rB) * (d + rA - rB) * (d - rA + rB) * (d + rA + rB)));
+    }
+    if (res.state !== 'apart') {
+      try {
+        var ca = T.circle([cA.lon, cA.lat], rA, { units: 'meters', steps: 128 });
+        var cb = T.circle([cB.lon, cB.lat], rB, { units: 'meters', steps: 128 });
+        res.lens = T.intersect(T.featureCollection([ca, cb]));
+      } catch (e) { res.lens = null; }
+      res.inLensA = A.filter(function (p) { return inB(p); });
+      res.inLensB = B.filter(function (p) { return inA(p); });
+    } else { res.inLensA = []; res.inLensB = []; }
+    res.outA = A.filter(function (p) { return !inA(p); }).length;
+    res.outB = B.filter(function (p) { return !inB(p); }).length;
+    res.allSigA = avg(A, 'sig'); res.allSigB = avg(B, 'sig');
+    res.maxSigA = maxOf(A, 'sig'); res.maxSigB = maxOf(B, 'sig');
+    res.sigA = avg(res.inLensA, 'sig'); res.sigB = avg(res.inLensB, 'sig');
+    res.lenA = segsLen(res.segsA); res.lenB = segsLen(res.segsB);
+    return res;
+  }
+  function segsLen(segs) { return segs.reduce(function (s, x) { return s + segLength(x); }, 0); }
+
   root.GS = {
+    circleCompute: circleCompute, mec: mec,
     parseCsv: parseCsv, groupFiles: groupFiles, compute: compute,
     distM: distM, segments: segments, segLength: segLength, norm: norm
   };
