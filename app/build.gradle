@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'io.github.minhcell.ghepsong'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.minhcell.ghepsong'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        rel {
+            storeFile file('release.keystore')
+            storePassword 'Gs7cGi25'
+            keyAlias 'k'
+            keyPassword 'Gs7cGi25'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.rel
+        }
+        debug { signingConfig signingConfigs.rel }
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

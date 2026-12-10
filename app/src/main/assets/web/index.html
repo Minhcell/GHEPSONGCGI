@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ghép Sóng CGI</title>
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <div class="title">Ghép Sóng CGI</div>
+  <button id="btnAdd" class="btn primary">+ Thêm file</button>
+  <button id="btnMenu" class="btn icon" aria-label="Menu">⋮</button>
+</header>
+<div id="menu" class="menu hidden">
+  <button data-act="kml">Xuất KML (Google Earth)</button>
+  <button data-act="csv">Xuất CSV kết quả</button>
+  <button data-act="fit">Xem toàn bộ</button>
+  <button data-act="clear" class="danger">Xóa hết file</button>
+</div>
+
+<div id="map"></div>
+<div id="layerSw">
+  <button data-l="osm" class="on">Bản đồ</button><button data-l="sat">Vệ tinh</button>
+</div>
+
+<section id="sheet" class="half">
+  <div id="grip"><span></span></div>
+  <div id="sheetBody">
+    <div id="empty" class="card">
+      <b>Chưa có file.</b><br>
+      Bấm <b>+ Thêm file</b> để chọn các file CSV xuất từ app Đo Sóng CGI (chọn được nhiều file một lúc). App tự nhóm theo CGI đo.
+    </div>
+
+    <div id="pick" class="card hidden">
+      <div class="row2">
+        <label><span class="dot a"></span>CGI A<select id="selA"></select></label>
+        <label><span class="dot b"></span>CGI B<select id="selB"></select></label>
+      </div>
+      <div class="slider">
+        <div class="lab">Bán kính phủ quanh đường đo: <b id="rVal">50</b> m</div>
+        <input type="range" id="rng" min="10" max="2000" step="5" value="50">
+      </div>
+      <div class="slider">
+        <div class="lab">Bỏ điểm có sai số GPS lớn hơn: <b id="accVal">50</b> m</div>
+        <input type="range" id="acc" min="5" max="200" step="1" value="50">
+      </div>
+      <label class="chk"><input type="checkbox" id="chkSig"> Tô màu điểm theo mức sóng</label>
+      <label class="chk"><input type="checkbox" id="chkBuf" checked> Hiện vùng phủ của từng CGI</label>
+    </div>
+
+    <div id="result" class="card hidden"></div>
+    <div id="files" class="card hidden">
+      <div class="h">File đã thêm</div>
+      <div id="fileList"></div>
+    </div>
+
+  </div>
+</section>
+
+<input type="file" id="fileIn" accept=".csv,text/csv,text/plain,text/comma-separated-values,*/*" multiple hidden>
+<div id="toast" class="hidden"></div>
+
+<script src="lib/leaflet.js"></script>
+<script src="lib/turf.min.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
